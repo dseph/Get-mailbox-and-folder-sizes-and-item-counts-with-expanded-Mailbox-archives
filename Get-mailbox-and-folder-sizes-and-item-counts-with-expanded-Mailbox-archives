@@ -1,0 +1,53 @@
+# Archive items counts may not be correct for the mailbox archive if it’s been expanded when checking with EWS.  This is because the folders contents are distributed 
+# among the different mailbox shards (the databases which make-up each mailbox) which make-up the archive mailbox and  EWS just reflects the counts in the primary archive.    
+# To get the count we want for the sentitems folder, we will use calls to Get-Mailbox and to Get-MailboxFolderStatistics. 
+  
+# First get a list of mailbox shards for the user.  Primary is their mailbox.   MainArchive is the main archive.  Each expansion archive is an AuxArchive.  
+# The most important part though is to get the GUID of each shard.
+
+$u="John.Smith@contoso.com"   # GUID of a mailbox user
+$org="contoso.com"   # Domain
+$m=Get-MailBox $u
+$m.MailboxLocations          #List the mailbox locations
+1;34073d37-aaaa-5c19-998f-b18efa72b170;Primary;namprd11.prod.outlook.com;20609d2a-7a26-4237-8036-2d54744fdda4
+1;5906850a-bbbb-5606-b593-1529289c11a9;MainArchive;namprd11.prod.outlook.com;afe0af56-1323-49b2-8d36-3440b8a533d9
+1;b0f48561-cccc-5e1c-a1fd-b59c1b53568e;AuxArchive;namprd11.prod.outlook.com;3936e90d-66a9-48f5-98bb-887acdfa5d40
+1;da52f8a8-dddd-5623-b732-94c1cfa89028;AuxArchive;namprd11.prod.outlook.com;2b9902r3-4ed1-458a-82c3-5808788ce4ac
+1;e16f53b0-eeee-5c23-b213-5f3270fbc993;AuxArchive;namprd11.prod.outlook.com;25f26123-5ba5-4c64-bc07-6215091faac5
+ 
+# Get the GUIDs and total sizes of each shard.   
+       
+$p=$m.ExchangeGuid
+$arc=$m.ArchiveGuid
+Get-MailboxLocation -User $u | %{Get-MailboxStatistics $_.Id} | ft MailboxGuid,*typedetail*,*itemsize*      
+ 
+MailboxGuid                          MailboxTypeDetail TotalDeletedItemSize            TotalItemSize
+-----------                          ----------------- --------------------            -------------
+34073d37-aaaa-5c19-998f-b18efa72b170 UserMailbox       615.8 MB (645,668,746 bytes)    12.73 GB (13,669,458,123 bytes)
+5906850a-bbbb-5606-b593-1529289c11a9 UserMailbox       19.03 GB (20,433,373,054 bytes) 46.96 GB (50,425,429,386 bytes)
+b0f48561-cccc-5e1c-a1fd-b59c1b53568e AuxArchiveMailbox 3.039 GB (3,262,722,442 bytes)  27.3 GB (29,308,949,915 bytes)
+da52f8a8-cccc-5623-b732-94c1cfa89028 AuxArchiveMailbox 12.82 GB (13,767,763,875 bytes) 49.84 GB (53,514,383,105 bytes)
+e16f53b0-eeee-5c23-b213-5f3270fbc993 AuxArchiveMailbox 13.62 GB (14,627,758,871 bytes) 28.68 GB (30,797,659,480 bytes)
+
+# Now we know that the main archive and the three auxiliary shards are pretty well filled.  While that’s good to know, we want to get to the folder item counts and this will take more work.
+# So, you will need to get a list of the folder paths from the main archive and/or each auxiliary archive. If you are looking for the item count of a specific folder and its in the auxiliary archive 
+# then check the contentmailboxguid to see which shard the folder is currently active.  In the scenario below we want to get information on the SentItems folder, and it will be found in 
+# an auxiliary archive, so two calls are needed.
+ 
+#MainArchive – check the output:
+$fa=Get-MailboxFolderStatistics $org\$arc
+$Fa|ft folderpath, foldersize,itemsinfolder,foldertype,contentmailboxguid      # Check the output and get the contentmailboxguid  for the next call.
+
+# Note: you will get back a lot of output here.  Find the folder you want to look at and get its itemsinfolder and contentmailboxguid.  If itemsinfolder is zero then do the call below
+# and replace the GUID with the archive shard guid in contentmailboxguid from the prior call.  In this scenario, the folder we are after was moved due to expansion to an archive 
+# shard and contentmailboxguid holds the GUID we need to access it.  
+
+# Auxarchive(Targetshard where sentitems reside)
+$aux="e16f53b0-eeee-4c23-b213-5f3270fbc993"
+$faux=Get-MailboxFolderStatistics $org\$aux
+$Faux|ft folderpath, foldersize,itemsinfolder,foldertype,contentmailboxguid
+
+# Note: You are going to see the folders listed again.  Find the folder you are looking for and get the itemsinfolder count we are looking for.  
+
+
+
